@@ -87,15 +87,32 @@ $('file').addEventListener('change', async (e) => {
     const buf = await engine.loadSample(await file.arrayBuffer());
     $('sampleName').textContent = `${file.name} · ${buf.duration.toFixed(1)}s`;
     $('sampleBar').hidden = false;
-    mix.value = 0.5;
-    paintRange(mix);
-    engine.setMix(0.5);
+    setMode('solo');
     if (!engine.running) await start();
-    toast('Sample loaded. X scans through it, Y adds shimmer.');
+    toast('Playing your WAV on its own. X scans through it, Y adds shimmer.');
+    const snapStatus = $('snapStatus');
+    snapStatus.textContent = 'analyzing…';
+    const pitched = await engine.pitchReady;
+    if (engine.sample === buf) snapStatus.textContent = pitched ? '' : 'no pitch found';
   } catch (err) {
     console.error(err);
     toast('That file could not be decoded as WAV audio.', true);
   }
+});
+
+const modeButtons = [...document.querySelectorAll('.segmented button')];
+function setMode(mode) {
+  modeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  $('mixRow').hidden = mode !== 'mix';
+  engine.setSampleMode(mode);
+}
+modeButtons.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+const snapBtn = $('snap');
+snapBtn.addEventListener('click', () => {
+  const on = snapBtn.getAttribute('aria-pressed') !== 'true';
+  snapBtn.setAttribute('aria-pressed', String(on));
+  engine.setSnap(on);
 });
 
 $('clearSample').addEventListener('click', () => {

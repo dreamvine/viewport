@@ -75,6 +75,84 @@ function makeNoise(ctx, seconds) {
   return buf;
 }
 
+const SCALE = [2, 4, 5, 7, 9, 10, 0]; // D natural minor pitch classes
+
+export function nearestInSet(midi, pcs) {
+  const base = Math.round(midi);
+  for (let d = 0; d <= 6; d++) {
+    for (const c of d ? [base - d, base + d] : [base]) {
+      if (pcs.includes(((c % 12) + 12) % 12)) return c;
+    }
+  }
+  return midi;
+}
+
+function lookupPitch(map, t) {
+  const i = Math.round((t - map.offsetSec) / map.hopSec);
+  return map.f0[clamp(i, 0, map.f0.length - 1)];
+}
+
+/**
+ * YIN pitch tracker over a downsampled mono copy. Returns f0 per frame (0 = unpitched/silent).
+ * Runs in chunks so the UI stays responsive on long files.
+ */
+export async function analyzePitch(buf) {
+  const ds = Math.max(1, Math.round(buf.sampleRate / 11025));
+  const sr = buf.sampleRate / ds;
+  const len = Math.floor(buf.length / ds);
+  const x = new Float32Array(len);
+  const chans = [];
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) chans.push(buf.getChannelData(ch));
+  const norm = 1 / (ds * chans.length);
+  for (let i = 0; i < len; i++) {
+    let s = 0;
+    for (const d of chans) for (let k = 0; k < ds; k++) s += d[i * ds + k];
+    x[i] = s * norm;
+  }
+  const W = 512;
+  const maxLag = Math.floor(sr / 60);
+  const minLag = Math.max(2, Math.floor(sr / 1200));
+  const usable = len - W - maxLag;
+  if (usable <= 0) return null;
+  const hop = Math.max(256, Math.floor(usable / 1500));
+  const frames = Math.floor(usable / hop) + 1;
+  const f0 = new Float32Array(frames);
+  const diff = new Float32Array(maxLag + 1);
+  for (let f = 0; f < frames; f++) {
+    if (f % 40 === 39) await new Promise((r) => setTimeout(r, 0));
+    const s0 = f * hop;
+    let e = 0;
+    for (let j = 0; j < W; j++) e += x[s0 + j] * x[s0 + j];
+    if (Math.sqrt(e / W) < 0.01) continue;
+    let run = 0;
+    let tau = -1;
+    for (let t = 1; t <= maxLag; t++) {
+      let s = 0;
+      for (let j = 0; j < W; j++) {
+        const d = x[s0 + j] - x[s0 + j + t];
+        s += d * d;
+      }
+      run += s;
+      diff[t] = run > 0 ? (s * t) / run : 1;
+    }
+    for (let t = minLag; t <= maxLag; t++) {
+      if (diff[t] < 0.15) {
+        while (t + 1 <= maxLag && diff[t + 1] < diff[t]) t++;
+        tau = t;
+        break;
+      }
+    }
+    if (tau < 0) continue;
+    const a = diff[tau - 1];
+    const b = diff[tau];
+    const c = tau + 1 <= maxLag ? diff[tau + 1] : b;
+    const den = a - 2 * b + c;
+    const refined = den !== 0 ? tau + (0.5 * (a - c)) / den : tau;
+    f0[f] = sr / refined;
+  }
+  return { hopSec: hop / sr, offsetSec: W / 2 / sr, f0 };
+}
+
 const HANN = (() => {
   const n = 128;
   const c = new Float32Array(n);
@@ -91,7 +169,12 @@ export class AudioEngine {
     this.params = deriveParams(this.x, this.y);
     this.volumeLevel = 0.75;
     this.mix = 0.5;
+    this.sampleMode = 'solo';
+    this.snap = true;
+    this.synthLevel = 1;
+    this.sampleLevel = 0;
     this.sample = null;
+    this.pitchMap = null;
     this.events = [];
     this.step = 0;
     this.nextStep = 0;
@@ -265,7 +348,7 @@ export class AudioEngine {
     [this.lfo, this.crystalLfo, ...this.padOscs.map((v) => v.o), ...this.droneOscs.map((v) => v.o), ...this.crystalOscs.map((v) => v.o)].forEach((o) => o.start(t));
     noise.start(t);
 
-    this.setMix(this.mix);
+    this._applyMix();
   }
 
   async start() {
@@ -305,14 +388,35 @@ export class AudioEngine {
     if (this.ctx) this.volume.gain.setTargetAtTime(v * v, this.ctx.currentTime, 0.03);
   }
 
-  /** 0 = synths only, 0.5 = both at full level, 1 = sample only. */
+  /** mode: 'solo' (WAV only), 'mix' (balance slider), 'synth' (WAV muted). */
+  setSampleMode(mode) {
+    this.sampleMode = mode;
+    this._applyMix();
+  }
+
+  /** Mix-mode balance: 0 = synths only, 0.5 = both at full level, 1 = sample only. */
   setMix(m) {
     this.mix = m;
+    this._applyMix();
+  }
+
+  setSnap(on) {
+    this.snap = on;
+  }
+
+  _applyMix() {
+    let synth = 1;
+    let sample = 0;
+    if (this.sample) {
+      if (this.sampleMode === 'solo') [synth, sample] = [0, 1];
+      else if (this.sampleMode === 'mix') [synth, sample] = [Math.min(1, 2 * (1 - this.mix)), Math.min(1, 2 * this.mix)];
+    }
+    this.synthLevel = synth;
+    this.sampleLevel = sample;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const hasSample = !!this.sample;
-    this.synthMix.gain.setTargetAtTime(hasSample ? Math.min(1, 2 * (1 - m)) : 1, t, 0.05);
-    this.sampleMix.gain.setTargetAtTime(hasSample ? Math.min(1, 2 * m) : 0, t, 0.05);
+    this.synthMix.gain.setTargetAtTime(synth, t, 0.08);
+    this.sampleMix.gain.setTargetAtTime(sample, t, 0.08);
   }
 
   async loadSample(arrayBuffer) {
@@ -325,14 +429,24 @@ export class AudioEngine {
     }
     this.sampleBus.gain.value = clamp(0.8 / (peak || 1), 0.2, 4);
     this.sample = buf;
+    this.pitchMap = null;
     this.nextGrain = ctx.currentTime + 0.05;
-    this.setMix(this.mix);
+    this._applyMix();
+    const token = (this._analysis = {});
+    this.pitchReady = analyzePitch(buf)
+      .then((map) => {
+        if (this._analysis === token) this.pitchMap = map;
+        return !!map && map.f0.some((f) => f > 0);
+      })
+      .catch(() => false);
     return buf;
   }
 
   clearSample() {
     this.sample = null;
-    this.setMix(this.mix);
+    this.pitchMap = null;
+    this._analysis = null;
+    this._applyMix();
   }
 
   /** Called every animation frame with the smoothed XY position. */
@@ -425,13 +539,27 @@ export class AudioEngine {
     const buf = this.sample;
     const p = this.params;
     const dur = Math.min(p.grainDur, buf.duration);
-    // Pitch stays in key: a little detune spray, plus octave-up "shimmer" grains as Y rises.
-    let rate = Math.pow(2, ((Math.random() * 2 - 1) * 22 * p.spray) / 1200);
-    if (Math.random() < 0.35 * p.spray * p.spray) rate *= 2;
-    const span = dur * rate;
-    const center = this.x * Math.max(0, buf.duration - span);
+    // Octave-up "shimmer" grains as Y rises; octaves never leave the key.
+    let rate = Math.random() < 0.35 * p.spray * p.spray ? 2 : 1;
     const jitter = (Math.random() * 2 - 1) * (0.015 + 0.12 * p.spray);
-    const offset = clamp(center + jitter, 0, Math.max(0, buf.duration - span));
+    const place = (r) => {
+      const span = dur * r;
+      return clamp(this.x * Math.max(0, buf.duration - span) + jitter, 0, Math.max(0, buf.duration - span));
+    };
+    let offset = place(rate);
+    if (this.snap && this.pitchMap) {
+      // Retune this grain so its detected pitch lands on the nearest note the synths are playing
+      // (current chord when mixing, D natural minor when the WAV plays alone).
+      const f0 = lookupPitch(this.pitchMap, offset + (dur * rate) / 2);
+      if (f0 > 0) {
+        const midi = 69 + 12 * Math.log2((f0 * rate) / 440);
+        const pcs = this.synthLevel > 0 ? (this.chord || CHORDS[0]).tones.map((m) => m % 12) : SCALE;
+        rate *= Math.pow(2, (nearestInSet(midi, pcs) - midi) / 12);
+        offset = place(rate);
+      }
+    }
+    rate *= Math.pow(2, ((Math.random() * 2 - 1) * 10 * p.spray) / 1200);
+    const span = dur * rate;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
@@ -455,7 +583,7 @@ export class AudioEngine {
       if (s % STEPS_PER_CHORD === 0) this._setChord((s / STEPS_PER_CHORD) % CHORDS.length, t);
       const p = this.params;
       const chance = p.arpChance * (s % 4 === 0 ? 1 : s % 2 === 0 ? 0.7 : 0.45);
-      if (p.arpLevel > 0.02 && Math.random() < chance) {
+      if (this.synthLevel > 0 && p.arpLevel > 0.02 && Math.random() < chance) {
         const c = this.chord || CHORDS[0];
         const lift = this.x > 0.55 && s % 8 === 7 ? 24 : 12;
         const midi = c.tones[ARP[s % ARP.length]] + lift;
@@ -468,7 +596,7 @@ export class AudioEngine {
       this.step++;
       this.nextStep += STEP;
     }
-    if (this.sample && this.mix > 0.001) {
+    if (this.sample && this.sampleLevel > 0) {
       if (this.nextGrain < ctx.currentTime) this.nextGrain = ctx.currentTime + 0.01;
       while (this.nextGrain < ahead) this._grain(this.nextGrain);
     }

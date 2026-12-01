@@ -68,15 +68,29 @@
           </div>
 
           <div class="sample" id="sampleBar" hidden>
-            <span class="sample-name mono" id="sampleName"></span>
-            <label class="mix">
-              <span>Synth</span>
-              <input id="mix" type="range" min="0" max="1" step="0.001" value="0.5" aria-label="Synth to sample crossfade" />
-              <span>Sample</span>
-            </label>
-            <button class="icon-btn" id="clearSample" type="button" aria-label="Remove sample">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-            </button>
+            <div class="sample-row">
+              <span class="sample-name mono" id="sampleName"></span>
+              <div class="segmented" role="group" aria-label="What plays">
+                <button type="button" data-mode="solo" aria-pressed="true">WAV only</button>
+                <button type="button" data-mode="mix" aria-pressed="false">Mix</button>
+                <button type="button" data-mode="synth" aria-pressed="false">Synths only</button>
+              </div>
+              <button class="icon-btn" id="clearSample" type="button" aria-label="Remove sample">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+            </div>
+            <div class="sample-row">
+              <button type="button" class="toggle" id="snap" aria-pressed="true" title="Pitch-shift the WAV onto the synths' notes">
+                <span class="toggle-dot"></span>
+                <span>In key</span>
+                <span class="toggle-status mono" id="snapStatus"></span>
+              </button>
+              <label class="mix" id="mixRow" hidden>
+                <span>Synth</span>
+                <input id="mix" type="range" min="0" max="1" step="0.001" value="0.5" aria-label="Synth to sample balance" />
+                <span>WAV</span>
+              </label>
+            </div>
           </div>
         </div>
       </main>

@@ -17,8 +17,12 @@ npm run build    # static output in dist/
 - **Drag** on the pad (mouse, trackpad click-drag, or touch). Two-finger **scroll** on a trackpad
   also nudges the puck. **Arrow keys** move it when the pad is focused; Space/Enter toggles audio.
 - **Start / Stop** fades the master and suspends the audio context cleanly.
-- **Upload WAV** turns any WAV into a granular voice that follows the same pad. Use the
-  Synth ↔ Sample slider to blend or crossfade (middle = both at full level).
+- **Upload WAV** turns any WAV into a granular voice that follows the same pad. It plays on its
+  own by default. Switch between **WAV only**, **Mix** (with a Synth ↔ WAV balance slider), and
+  **Synths only**.
+- **In key** (on by default): the WAV is pitch-tracked once on load (YIN), and each grain is
+  retuned to the nearest note of the current synth chord when mixing, or to D natural minor when
+  the WAV plays alone. Unpitched material such as drums or noise passes through unchanged.
 
 ## The mapping
 
