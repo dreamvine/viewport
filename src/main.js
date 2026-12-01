@@ -351,4 +351,7 @@ requestAnimationFrame(frame);
 
 document.addEventListener('visibilitychange', () => {
   last = performance.now();
+  if (document.visibilityState === 'visible') engine.recover();
 });
+// After switching apps on a phone, the next touch anywhere brings the sound back.
+document.addEventListener('pointerdown', () => engine.recover(), true);

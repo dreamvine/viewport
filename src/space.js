@@ -98,6 +98,10 @@ export class SpaceView {
     this.leds = [];
     this.nebulaWarm = makeNebula(640, [[255, 110, 80], [200, 70, 140], [255, 170, 90], [120, 40, 110]], 7);
     this.nebulaCool = makeNebula(640, [[60, 140, 255], [40, 200, 210], [120, 90, 255], [30, 80, 160]], 31);
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    this.maxDpr = coarse ? 1.5 : 2;
+    this.count = coarse ? 1000 : STAR_COUNT;
+    this._perf = { t: -2, n: 0 }; // ignore the first seconds while the page settles
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -109,8 +113,26 @@ export class SpaceView {
     this.tint[i] = Math.random() < 0.7 ? 0 : Math.random() < 0.5 ? 1 : 2;
   }
 
+  /** Steps quality down (never up) when frames run long, so slow phones stay smooth. */
+  _adapt(dt) {
+    const p = this._perf;
+    p.t += dt;
+    if (p.t <= 0) return;
+    p.n++;
+    if (p.t < 2) return;
+    const avg = p.t / p.n;
+    p.t = 0;
+    p.n = 0;
+    if (avg <= 0.022) return;
+    if (this.count > 500) this.count = Math.max(500, Math.floor(this.count * 0.7));
+    if (this.maxDpr > 1) {
+      this.maxDpr = Math.max(1, this.maxDpr - 0.25);
+      this.resize();
+    }
+  }
+
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.dpr = dpr;
@@ -204,6 +226,7 @@ export class SpaceView {
     const { g, w, h, dpr } = this;
     const p = deriveParams(st.x, st.y);
     this.time += dt;
+    this._adapt(dt);
     for (const n of st.notes) this.flash = Math.min(1.2, this.flash + 0.35 + n.v * 0.5);
     this.flash *= Math.exp(-dt * 5);
 
@@ -246,7 +269,7 @@ export class SpaceView {
     const X = this.x;
     const Y = this.y;
     const Z = this.z;
-    for (let i = 0; i < STAR_COUNT; i++) {
+    for (let i = 0; i < this.count; i++) {
       let z = Z[i] - dz;
       if (z <= 0.03) {
         this._spawn(i, 0.85 + Math.random() * 0.15);

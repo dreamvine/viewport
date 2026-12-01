@@ -153,6 +153,48 @@ export async function analyzePitch(buf) {
   return { hopSec: hop / sr, offsetSec: W / 2 / sr, f0 };
 }
 
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let silentEl = null;
+
+/**
+ * On iPhone, Web Audio follows the ringer switch and goes mute in silent mode. Declaring a
+ * "playback" session (Safari 17+) or playing a silent media element (older iOS) routes it like
+ * music instead. Must run inside a user gesture.
+ */
+function unlockPlaybackSession() {
+  if (navigator.audioSession) {
+    try {
+      navigator.audioSession.type = 'playback';
+    } catch {}
+    return;
+  }
+  if (!IS_IOS) return;
+  if (!silentEl) {
+    const sr = 8000;
+    const n = sr / 2;
+    const bytes = new DataView(new ArrayBuffer(44 + n * 2));
+    const str = (o, s) => [...s].forEach((c, i) => bytes.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF');
+    bytes.setUint32(4, 36 + n * 2, true);
+    str(8, 'WAVEfmt ');
+    bytes.setUint32(16, 16, true);
+    bytes.setUint16(20, 1, true);
+    bytes.setUint16(22, 1, true);
+    bytes.setUint32(24, sr, true);
+    bytes.setUint32(28, sr * 2, true);
+    bytes.setUint16(32, 2, true);
+    bytes.setUint16(34, 16, true);
+    str(36, 'data');
+    bytes.setUint32(40, n * 2, true);
+    silentEl = document.createElement('audio');
+    silentEl.src = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    silentEl.loop = true;
+    silentEl.setAttribute('playsinline', '');
+    silentEl.setAttribute('x-webkit-airplay', 'deny');
+  }
+  silentEl.play().catch(() => {});
+}
+
 const HANN = (() => {
   const n = 128;
   const c = new Float32Array(n);
@@ -353,6 +395,7 @@ export class AudioEngine {
 
   async start() {
     const gen = ++this.gen;
+    unlockPlaybackSession();
     this.ensureContext();
     if (this.ctx.state !== 'running') await this.ctx.resume();
     if (gen !== this.gen) return;
@@ -379,8 +422,17 @@ export class AudioEngine {
     clearInterval(this.timer);
     this.timer = null;
     this.events.length = 0;
+    if (silentEl) silentEl.pause();
     await new Promise((r) => setTimeout(r, 340));
     if (gen === this.gen && this.ctx.state === 'running') await this.ctx.suspend();
+  }
+
+  /** iOS suspends/interrupts the context when the app is backgrounded; call from a user gesture to recover. */
+  recover() {
+    if (this.running && this.ctx && this.ctx.state !== 'running') {
+      unlockPlaybackSession();
+      this.ctx.resume().catch(() => {});
+    }
   }
 
   setVolume(v) {

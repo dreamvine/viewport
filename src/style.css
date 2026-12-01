@@ -23,7 +23,15 @@ body {
   color: var(--ink);
   font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   overflow: hidden;
+  overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+label,
+input {
+  touch-action: manipulation;
 }
 
 #space {
@@ -222,6 +230,7 @@ input[type='range']::-moz-range-thumb {
   align-items: stretch;
   gap: 12px;
   width: min(88vw, 60vh, 640px);
+  width: min(88vw, 60dvh, 640px);
   pointer-events: auto;
 }
 
@@ -241,6 +250,7 @@ input[type='range']::-moz-range-thumb {
   cursor: crosshair;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   overflow: hidden;
   transition: border-color 0.25s;
 }
@@ -555,6 +565,7 @@ input[type='range']::-moz-range-thumb {
   }
   .pad-wrap {
     width: min(92vw, 64vh);
+    width: min(92vw, 64dvh);
   }
   .values {
     display: none;
@@ -573,6 +584,49 @@ input[type='range']::-moz-range-thumb {
   }
   .mix input {
     width: 80px;
+  }
+}
+
+/* Phones in landscape: pad on the left, controls beside it. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .topbar {
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  .stage {
+    padding-top: 6px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .pad-wrap {
+    display: grid;
+    grid-template-columns: auto minmax(220px, 340px);
+    grid-template-rows: auto 1fr;
+    column-gap: 18px;
+    row-gap: 10px;
+    width: auto;
+    align-items: start;
+  }
+  .pad {
+    grid-row: 1 / span 2;
+    width: min(70vh, 48vw);
+    width: min(calc(100dvh - 100px), 48vw);
+  }
+  .readout {
+    flex-direction: column;
+    align-items: flex-start;
+    padding-top: 6px;
+  }
+  .values {
+    display: block;
+    white-space: normal;
+  }
+  .sample-row:first-child {
+    flex-wrap: wrap;
+  }
+  .sample-name {
+    flex-basis: calc(100% - 40px);
+  }
+  .sample-row:first-child .segmented {
+    order: 3;
   }
 }
 
