@@ -51,53 +51,6 @@ function makeNebula(size, palette, seed) {
   return c;
 }
 
-function makePlanet(r) {
-  const pad = r * 0.35;
-  const size = Math.ceil((r + pad) * 2);
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d');
-  const m = size / 2;
-  const atmo = g.createRadialGradient(m, m, r * 0.9, m, m, r + pad);
-  atmo.addColorStop(0, 'rgba(110,150,255,0.18)');
-  atmo.addColorStop(1, 'rgba(110,150,255,0)');
-  g.fillStyle = atmo;
-  g.fillRect(0, 0, size, size);
-  g.beginPath();
-  g.arc(m, m, r, 0, Math.PI * 2);
-  const body = g.createRadialGradient(m - r * 0.55, m - r * 0.5, r * 0.05, m - r * 0.2, m - r * 0.1, r * 1.35);
-  body.addColorStop(0, '#4a5a7a');
-  body.addColorStop(0.35, '#1c2436');
-  body.addColorStop(0.75, '#070910');
-  body.addColorStop(1, '#020305');
-  g.fillStyle = body;
-  g.fill();
-  g.save();
-  g.clip();
-  g.globalAlpha = 0.07;
-  g.filter = `blur(${Math.max(1, r * 0.03)}px)`;
-  for (let i = 0; i < 9; i++) {
-    g.fillStyle = i % 2 ? '#8aa0c8' : '#3b4660';
-    g.fillRect(m - r, m - r + (i / 9) * 2 * r + Math.sin(i * 1.7) * r * 0.05, 2 * r, r * (0.05 + (i % 3) * 0.03));
-  }
-  g.filter = 'none';
-  g.globalAlpha = 1;
-  // Re-darken the night side over the bands.
-  const shade = g.createRadialGradient(m - r * 0.55, m - r * 0.5, r * 0.3, m - r * 0.2, m - r * 0.1, r * 1.3);
-  shade.addColorStop(0, 'rgba(0,0,0,0)');
-  shade.addColorStop(0.6, 'rgba(2,3,6,0.5)');
-  shade.addColorStop(1, 'rgba(2,3,6,0.95)');
-  g.fillStyle = shade;
-  g.fillRect(0, 0, size, size);
-  g.restore();
-  g.beginPath();
-  g.arc(m, m, r, Math.PI * 0.95, Math.PI * 1.65);
-  g.strokeStyle = 'rgba(160,190,255,0.35)';
-  g.lineWidth = Math.max(1, r * 0.015);
-  g.stroke();
-  return c;
-}
-
 function viewportPath(g, w, h) {
   const portrait = h > w;
   const top = h * (portrait ? 0.07 : 0.06);
@@ -167,7 +120,6 @@ export class SpaceView {
     this.c.height = Math.round(h * dpr);
     this.c.style.width = w + 'px';
     this.c.style.height = h + 'px';
-    this.planet = makePlanet(Math.min(w, h) * 0.14 * dpr);
     this._buildFrame();
   }
 
@@ -358,12 +310,7 @@ export class SpaceView {
       g.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
     }
 
-    // Distant planet: slow parallax opposite the yaw.
     g.globalCompositeOperation = 'source-over';
-    const pl = this.planet;
-    const ps = pl.width / dpr;
-    g.drawImage(pl, w * 0.8 - ps / 2 - (st.x - 0.5) * 26, h * 0.66 - ps / 2 + (st.y - 0.5) * 8, ps, ps);
-
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(this.frame, 0, 0);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);

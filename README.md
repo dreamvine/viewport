@@ -39,5 +39,5 @@ Output loudness (RMS) also feeds star and nebula brightness.
 - `index.html` — markup
 - `src/style.css` — HUD styling
 - `src/audio.js` — synth graph, scheduler, granular sampler, XY mapping
-- `src/space.js` — starfield, nebula, planet, cockpit frame
+- `src/space.js` — starfield, nebula, cockpit frame
 - `src/main.js` — pad input, smoothing, main loop
